@@ -8,7 +8,8 @@ metadata:
 rules:
   - apiGroups: ["secret-management.octopilot.io"]
     resources: ["secretmanagerconfigs"]
-    verbs: ["get", "list", "watch"]
+    # patch: the deletion-policy finalizer and the one-shot reconcile annotation.
+    verbs: ["get", "list", "watch", "patch"]
   - apiGroups: ["secret-management.octopilot.io"]
     resources: ["secretmanagerconfigs/status"]
     verbs: ["update", "patch"]

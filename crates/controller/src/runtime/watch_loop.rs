@@ -6,7 +6,7 @@
 use crate::config::SharedControllerConfig;
 use crate::controller::reconciler::status::update_status_phase;
 use crate::controller::reconciler::validation::parse_kubernetes_duration;
-use crate::controller::reconciler::{Reconciler, TriggerSource, reconcile, retry};
+use crate::controller::reconciler::{Reconciler, TriggerSource, deletion, reconcile, retry};
 use crate::controller::server::ServerState;
 use crate::crd::SecretManagerConfig;
 use crate::runtime::error_policy::{handle_reconciliation_error, handle_watch_stream_error};
@@ -232,6 +232,21 @@ fn create_reconcile_fn(
     let _reconcile_guard = reconcile_span.enter();
 
     async move {
+        // A resource being deleted is finalized first, suspended or not: deletion is an
+        // explicit request, and nothing else applies to it any more.
+        if deletion::is_deleting(&obj) {
+            return deletion::finalize_deletion(&obj, &reconciler).await;
+        }
+        // Keep the finalizer in step with the deletion policy. Annotations do not change
+        // the generation, so this is checked on every event, not only on spec changes.
+        if deletion::deletes_secrets(&obj) != deletion::has_finalizer(&obj) {
+            if let Err(e) =
+                deletion::set_finalizer(&reconciler, &obj, deletion::deletes_secrets(&obj)).await
+            {
+                warn!("{:#}", e);
+            }
+        }
+
         // CRITICAL: Check if reconciliation is suspended BEFORE any other checks
         // Suspended resources skip reconciliation entirely, even for manual triggers
         // This check happens early to avoid unnecessary processing

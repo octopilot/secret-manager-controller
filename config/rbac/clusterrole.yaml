@@ -12,6 +12,7 @@ rules:
   - get
   - list
   - watch
+  - patch   # the deletion-policy finalizer and the one-shot reconcile annotation
 - apiGroups:
   - secret-management.octopilot.io
   resources:

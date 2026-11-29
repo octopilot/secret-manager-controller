@@ -35,6 +35,11 @@ pub async fn reconcile(
     trigger_source: TriggerSource,
     controller_config: SharedControllerConfig,
 ) -> Result<Action, ReconcilerError> {
+    // A resource being deleted is finalized, never synced (startup reconciles call this
+    // directly, without the watch loop's own check).
+    if crate::controller::reconciler::deletion::is_deleting(&config) {
+        return crate::controller::reconciler::deletion::finalize_deletion(&config, &ctx).await;
+    }
     let start = Instant::now();
     let name = config.metadata.name.as_deref().unwrap_or("unknown");
 
@@ -378,7 +383,19 @@ pub async fn reconcile(
             crate::controller::reconciler::retry::schedule(namespace, name, delay);
             return Ok(Action::requeue(delay));
         }
-        Ok((SyncResult::Error(e), _synced_secrets, _synced_properties)) => {
+        Ok((SyncResult::Error(e), synced_secrets, synced_properties)) => {
+            // What this run wrote before failing is recorded all the same: unrecorded,
+            // it could never be pruned or deleted with the resource.
+            if let Err(record_err) = crate::controller::reconciler::deletion::record_sync_state(
+                &ctx,
+                &config,
+                &synced_secrets,
+                &synced_properties,
+            )
+            .await
+            {
+                warn!("{}", record_err);
+            }
             // update_status writes Ready; a failed sync is reported as Failed.
             let _ = update_status_phase(&ctx, &config, "Failed", Some(&e.to_string())).await;
             return Err(e);

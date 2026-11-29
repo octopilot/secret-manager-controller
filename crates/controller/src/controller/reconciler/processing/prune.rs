@@ -122,7 +122,7 @@ fn mark_gone(synced_secrets: &mut HashMap<String, ResourceSyncState>, secret_nam
     state.exists = false;
 }
 
-fn is_not_found(error: &anyhow::Error) -> bool {
+pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
     let message = error.to_string().to_lowercase();
     message.contains("404") || message.contains("not found") || message.contains("not_found")
 }
